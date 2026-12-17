@@ -68,10 +68,11 @@ func main() {
 	}
 
 	// Extract the binaries from the image into a temp directory.
+	// If we can't get the binaries (e.g. pull fails), keep Trivy's report and skip the govulncheck filtering
 	binaries, err := image.ExtractBinaries(ref, targets)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "warning: skipping govulncheck: %v\n", err)
+		binaries = nil
 	}
 
 	// Run govulncheck on each extracted binary

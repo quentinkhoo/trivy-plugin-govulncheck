@@ -2,6 +2,7 @@ package filter
 
 import (
 	"encoding/json"
+	"strings"
 
 	"trivy-plugin-govulncheck/internal/trivy"
 )
@@ -17,7 +18,13 @@ func FilterResults(results []trivy.Result, reachableVulns map[string]map[string]
 			continue
 		}
 
-		reachableVulnIDsForTarget := reachableVulns[result.Target]
+		// reachableVulns is keyed by path without the leading "/" (see image.ExtractBinaries)
+		reachableVulnIDsForTarget, analysed := reachableVulns[strings.TrimPrefix(result.Target, "/")]
+		if !analysed {
+			// govulncheck didn't run on this binary, so we can't tell what's reachable: keep Trivy's findings
+			filteredResults = append(filteredResults, result)
+			continue
+		}
 		var actuallyReachableVulnsForTarget []json.RawMessage
 
 		for _, rawVuln := range result.Vulnerabilities {
