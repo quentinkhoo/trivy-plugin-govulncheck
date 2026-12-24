@@ -1,10 +1,17 @@
 // When we run a govulncheck -json command, it outputs a stream of JSON objects, like this:
 // {"osv": {"id": "GO-2023-1234", "aliases":["CVE-2023-5678"]}}                                               
 // {"osv": {"id": "GO-2024-9999", "aliases": ["CVE-2024-1111"]}}                                                 
-// {"finding": {"osv": "GO-2023-1234", "trace": [...]}} 
+// {"finding": {"osv": "GO-2023-1234", "trace": [...]}}
 
 // the findings are the results we care about, we just need to match the `osv` field
 // in the findings to the `aliases` field in the osv entries to get the CVE IDs
+
+// govulncheck emits a finding for every level it gets to, and the first frame of the trace tells us which:
+// {"trace": [{"module": "golang.org/x/net", "version": "v0.55.0"}]}                                                   <- module: built with a vulnerable version, that's all Trivy knows too
+// {"trace": [{"module": "golang.org/x/net", ..., "package": "golang.org/x/net/idna"}]}                               <- package: the vulnerable package is in the binary
+// {"trace": [{"module": "golang.org/x/net", ..., "package": "golang.org/x/net/idna", "function": "ToASCII"}]}        <- symbol: the vulnerable function is in the binary
+// we only count the symbol level ones. For a stripped binary govulncheck can't see the symbols,
+// so it reports every known vulnerable function as present and we end up keeping everything Trivy found
 
 package govulncheck
 
@@ -24,7 +31,13 @@ type Message struct {
 
  // These are the "findings" (like no shit right?)
  type Finding struct {
-     OSV string `json:"osv"`
+     OSV   string  `json:"osv"`
+     Trace []Frame `json:"trace"`
+ }
+
+ // We only need to know whether a frame names a function, that's what makes a finding symbol level
+ type Frame struct {
+     Function string `json:"function"`
  }
 
  // We need the OSVEntry alises to map back to CVE-styled IDs 
@@ -72,8 +85,8 @@ func RunGovulncheck(ctx context.Context, binaryPath string) (map[string]bool, er
 			}
 		}
 
-		// for each finding
-		if msg.Finding != nil {
+		// for each finding that made it to the symbol level
+		if msg.Finding != nil && len(msg.Finding.Trace) > 0 && msg.Finding.Trace[0].Function != "" {
 			for _, cve := range osvAliasMapping[msg.Finding.OSV] {
 				reachableVulns[cve] = true
 			}
